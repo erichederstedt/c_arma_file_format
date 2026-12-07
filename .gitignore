@@ -1,0 +1,10 @@
+*.dll
+*.exp
+*.ilk
+*.lib
+*.pdb
+*.exe
+*.obj
+scripts/logfile.txt
+build/
+example_addon.pbo
