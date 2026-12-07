@@ -107,13 +107,13 @@ properties that Binarize accepts).
 ## Examples
 
 Small, commented programs in `examples/`, built with everything else into `build\`. The first two read Arma 3's
-own addons (found through `ARMA3_DIR`, see below) unless given paths.
+own addons, from the paths given on the command line.
 
-- `pbo_config_p3d [archive.pbo] [config entry] [class]` opens a PBO, reads a config inside it, looks up a
+- `pbo_config_p3d <archive.pbo> [config entry] [class]` opens a PBO, reads a config inside it, looks up a
   `CfgVehicles` class (values through its parents, with the class that defines each), then loads the class's
-  model from the same PBO and lists its LODs, textures, materials and selections. By default
-  `soft_f.pbo`, `Offroad_01\config.bin`, `C_Offroad_01_F`.
-- `vfs_model_textures [Arma 3 directory] [class]` mounts every addon in a `Vfs` and reads files by game path,
+  model from the same PBO and lists its LODs, textures, materials and selections. Made for Arma 3's
+  `Addons\soft_f.pbo`; the config and class default to `Offroad_01\config.bin` and `C_Offroad_01_F`.
+- `vfs_model_textures <Arma 3 directory> [class]` mounts every addon in a `Vfs` and reads files by game path,
   whichever PBO they are in: the Offroad config, the archive of each model it names, one model's first LOD and
   the headers of the textures that LOD uses.
 - `make_addon [out.pbo]` needs no game data. It builds an addon from code: preprocesses and binarises a
@@ -123,7 +123,7 @@ own addons (found through `ARMA3_DIR`, see below) unless given paths.
 ## Tests and game data
 
 Tests that build their input in code always run. Tests that need game files (and the corpus tool) look for
-the installs at the paths in `src/arma/common/testdata.c`, which can be overridden with `ARMA3_DIR`,
+the installs at the paths in `tests/testdata.c` (not part of the library), which can be overridden with `ARMA3_DIR`,
 `ARMA3_SAMPLES_DIR`, `ARMA3_TOOLS_DIR`, `ARMA_CWA_DIR` and `ARMA12_SAMPLES_DIR` (BI's Arma 1 and 2 sample data,
 unpacked). Tests whose data is missing are skipped. Some tests compare against BI's tools from Arma 3 Tools
 (CfgConvert, ImageToPAA, WAVToWSS, WAVToLIP, Binarize, DSSignFile) when they are installed.

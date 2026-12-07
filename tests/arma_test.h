@@ -6,6 +6,7 @@
 #include "utils/test.h"
 #include "utils/fs.h"
 #include "arma.h"
+#include "testdata.h"
 
 /*
 Sets `path_var` (a char*) to a file below a data root, or skips the test when it is not on this machine:

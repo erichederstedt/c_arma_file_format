@@ -20,6 +20,7 @@ also written back and must come out byte for byte (WRP and ODOL are also re-enco
 #include "cargs.h"
 #include "utils/fs.h"
 #include "arma/utils/str_map.h"
+#include "testdata.h"
 
 // ---- handlers ----
 

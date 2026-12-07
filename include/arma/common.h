@@ -250,26 +250,4 @@ void* read_condensed_array(Reader* r, size_t elem_size, Arena* arena, size_t* co
 
 uint64_t arma_fnv1a64(const void* data, size_t len);
 
-// ---- game data for tests and tools ----
-
-/*
-Locations of game installs used by tests and the corpus tool. Each can be overridden with an environment
-variable; tests that need a missing install skip themselves.
-*/
-typedef enum Data_Root
-{
-    DATA_ROOT_ARMA3,          // ARMA3_DIR
-    DATA_ROOT_ARMA3_SAMPLES,  // ARMA3_SAMPLES_DIR
-    DATA_ROOT_ARMA3_TOOLS,    // ARMA3_TOOLS_DIR
-    DATA_ROOT_CWA,            // ARMA_CWA_DIR (Arma: Cold War Assault, the OFP-era formats)
-    DATA_ROOT_ARMA12_SAMPLES, // ARMA12_SAMPLES_DIR (BI's Arma 1 and 2 sample data, unpacked)
-    DATA_ROOT_COUNT,
-} Data_Root;
-
-const char* data_root_name(Data_Root root); // "Arma3", "Arma3_Samples" ...
-// The directory of a data root (in the arena) and whether it exists on this machine.
-bool data_root(Arena* arena, Data_Root root, char** dir);
-// A path below a data root; false when the root or the file does not exist.
-bool data_path(Arena* arena, Data_Root root, const char* rel, char** path);
-
 #endif // ARMA_COMMON_H

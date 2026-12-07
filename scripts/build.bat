@@ -4,6 +4,7 @@ rem build.bat debug    the same, unoptimised
 rem
 rem Library sources are every .c under src; the public headers are in include, third-party code in external.
 rem The library, tests and tools also see src (for the internal headers in src\utils); the examples only include.
+rem The tests and tools also link tests\testdata.c, which says where the game installs are.
 rem Source file names must be unique across folders, because the objects all go to one folder: name a
 rem package's files after it (pbo_write.c, paa_write.c ...).
 
@@ -33,22 +34,25 @@ lib /nologo /OUT:build\arma.lib build\obj\lib\*.obj
 if errorlevel 1 goto failed
 
 rem ---- tests ----
-for %%T in (Tests\test_*.c) do (
-    cl %CFLAGS% /I src /I Tests "%%T" /Fo:build\obj\exe\ /Fe:build\%%~nT.exe /link /NOLOGO build\arma.lib %LIBS%
+rem tests\testdata.c (where the game installs are) is not part of the library: the tests and tools link it.
+cl %CFLAGS% /I src /c tests\testdata.c /Fo:build\obj\testdata.obj
+if errorlevel 1 goto failed
+for %%T in (tests\test_*.c) do (
+    cl %CFLAGS% /I src /I tests "%%T" /Fo:build\obj\exe\ /Fe:build\%%~nT.exe /link /NOLOGO build\arma.lib build\obj\testdata.obj %LIBS%
     if errorlevel 1 goto failed
 )
 
 rem ---- tools ----
-if exist Tools (
-    for %%T in (Tools\*.c) do (
-        cl %CFLAGS% /I src "%%T" external\cargs.c /Fo:build\obj\exe\ /Fe:build\%%~nT.exe /link /NOLOGO build\arma.lib %LIBS%
+if exist tools (
+    for %%T in (tools\*.c) do (
+        cl %CFLAGS% /I src /I tests "%%T" external\cargs.c /Fo:build\obj\exe\ /Fe:build\%%~nT.exe /link /NOLOGO build\arma.lib build\obj\testdata.obj %LIBS%
         if errorlevel 1 goto failed
     )
 )
 
 rem ---- examples ----
-if exist Examples (
-    for %%T in (Examples\*.c) do (
+if exist examples (
+    for %%T in (examples\*.c) do (
         cl %CFLAGS% "%%T" /Fo:build\obj\exe\ /Fe:build\%%~nT.exe /link /NOLOGO build\arma.lib %LIBS%
         if errorlevel 1 goto failed
     )

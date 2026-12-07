@@ -3,7 +3,7 @@ rem test.bat                      builds, then runs every test executable
 rem test.bat pbo                  builds, then runs build\test_pbo.exe
 rem test.bat pbo test_a test_b    only those tests of the package
 rem
-rem Tests that need game data or BI's tools skip themselves when those are missing (see src\arma\common).
+rem Tests that need game data or BI's tools skip themselves when those are missing (see tests\testdata.c).
 
 setlocal
 

@@ -1,11 +1,12 @@
 /*
 Example: open a PBO, read a config inside it, look up a vehicle class, and load the model the class names.
 
-Usage: pbo_config_p3d [archive.pbo] [config entry] [class]
+Usage: pbo_config_p3d <archive.pbo> [config entry] [class]
 
-The defaults use Arma 3's soft_f.pbo (found through ARMA3_DIR, see src/arma/common/testdata.c):
+Made for Arma 3's soft_f.pbo, whose Offroad config and class are the defaults:
 
-    pbo_config_p3d "...\Arma 3\Addons\soft_f.pbo" Offroad_01\config.bin C_Offroad_01_F
+    pbo_config_p3d "...\Arma 3\Addons\soft_f.pbo"
+    pbo_config_p3d "...\Arma 3\Addons\soft_f.pbo" MRAP_01\config.bin B_MRAP_01_F
 
 Steps:
   1. pbo_open        memory-maps the archive and reads its header
@@ -183,15 +184,14 @@ done:
 
 int main(int argc, char** argv)
 {
-    Arena arena = {0};
-    const char* pbo_path;
-    if (argc > 1) pbo_path = argv[1];
-    else if (!data_path(&arena, DATA_ROOT_ARMA3, "Addons\\soft_f.pbo", (char**)&pbo_path))
+    if (argc < 2)
     {
         fprintf(stderr, "usage: pbo_config_p3d <archive.pbo> [config entry] [class]\n"
-                        "(or set ARMA3_DIR to use Arma 3's soft_f.pbo)\n");
+                        "e.g.   pbo_config_p3d \"...\\Arma 3\\Addons\\soft_f.pbo\"\n");
         return 1;
     }
+    Arena arena = {0};
+    const char* pbo_path = argv[1];
     const char* config_name = argc > 2 ? argv[2] : "Offroad_01\\config.bin";
     const char* class_name = argc > 3 ? argv[3] : "C_Offroad_01_F";
 

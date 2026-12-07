@@ -1,7 +1,7 @@
 /*
 Example: look files up by game path across every addon, the way the game does, with a Vfs.
 
-Usage: vfs_model_textures [Arma 3 directory] [class]
+Usage: vfs_model_textures <Arma 3 directory> [class]     (class: C_Offroad_01_repair_F by default)
 
 A config in one PBO often names files in others: soft_f's Offroad config uses models from soft_f_bootcamp and
 soft_f_gamma, and every model uses textures and materials from data_f and elsewhere. A Vfs mounts many PBOs, each
@@ -150,14 +150,14 @@ static Arma_Error run(Vfs* vfs, const char* class_name, Arena* arena)
 
 int main(int argc, char** argv)
 {
-    Arena arena = {0};
-    char* game_dir;
-    if (argc > 1) game_dir = argv[1];
-    else if (!data_root(&arena, DATA_ROOT_ARMA3, &game_dir))
+    if (argc < 2)
     {
-        fprintf(stderr, "usage: vfs_model_textures <Arma 3 directory> [class]   (or set ARMA3_DIR)\n");
+        fprintf(stderr, "usage: vfs_model_textures <Arma 3 directory> [class]\n"
+                        "e.g.   vfs_model_textures \"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Arma 3\"\n");
         return 1;
     }
+    Arena arena = {0};
+    const char* game_dir = argv[1];
     const char* class_name = argc > 2 ? argv[2] : "C_Offroad_01_repair_F";
 
     // 1. Mount the game's addons. Mounting the whole game directory would also take in DLC and mod folders.
