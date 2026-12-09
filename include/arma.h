@@ -8,6 +8,7 @@ include/arma/<format>.h.
 
 #include "arma/common.h"
 #include "arma/pbo.h"
+#include "arma/vfs.h"
 #include "arma/config.h"
 #include "arma/paa.h"
 #include "arma/rtm.h"

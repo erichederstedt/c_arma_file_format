@@ -8,6 +8,7 @@ stb_image_write (public domain), yxml (MIT, for squad.xml) and cargs (MIT, for t
 | Module        | Formats                               | Read                                                  | Write                                                                |
 | ------------- | ------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------- |
 | `pbo`         | PBO, EBO                              | PBO (Arma and OFP), EBO properties                    | byte-identical save, pack from files                                 |
+| `vfs`         | game paths over PBOs and loose folders | read, stat, list folders, walk                           | –                                                                 |
 | `config`      | CPP/HPP/EXT/SQM text, raP (Arma, OFP) | preprocessor + parser, raP                            | text, raP (matches CfgConvert)                                       |
 | `rvmat`       | RVMAT (text or raP)                   | typed stages and fields                               | text or raP                                                          |
 | `bimpas`      | .bimpas (text or raP)                 | typed passes and corner alphas                        | text or raP                                                          |
@@ -116,6 +117,8 @@ own addons, from the paths given on the command line.
 - `vfs_model_textures <Arma 3 directory> [class]` mounts every addon in a `Vfs` and reads files by game path,
   whichever PBO they are in: the Offroad config, the archive of each model it names, one model's first LOD and
   the headers of the textures that LOD uses.
+- `vfs_browse <Arma 3 directory> [folder]` uses the `Vfs` like a file system: lists a folder (each file with the
+  PBO it is in), walks everything below it to total the files by extension, and reads a file.
 - `make_addon [out.pbo]` needs no game data. It builds an addon from code: preprocesses and binarises a
   `config.cpp`, encodes a texture to PAA, packs both into a PBO with a prefix, then reads the PBO back and
   checks it.

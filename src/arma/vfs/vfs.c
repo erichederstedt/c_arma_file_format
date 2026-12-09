@@ -1,4 +1,4 @@
-#include "arma/pbo.h"
+#include "vfs_internal.h"
 
 #include "utils/fs.h"
 
@@ -11,25 +11,29 @@ static String_View trim_backslashes(String_View s)
     return s;
 }
 
-static String_View normalize_prefix(Arena* arena, String_View p)
+String_View vfs_normalize_path(Arena* arena, String_View path)
 {
-    return trim_backslashes(pbo_normalize_path(arena, p));
+    return trim_backslashes(pbo_normalize_path(arena, path));
 }
+
+// ---- mounting ----
 
 static void add_mount(Vfs* v, Vfs_Mount m)
 {
-    // Keep longer prefixes first so the most specific mount wins.
+    // Keep longer prefixes first so the most specific mount wins; among equal ones, the first mounted.
     size_t i = 0;
     while (i < v->mount_count && v->mounts[i].prefix.length >= m.prefix.length) i++;
     ARRAY_RESERVE(v->arena, v->mounts, v->mount_cap, v->mount_count + 1);
     memmove(v->mounts + i + 1, v->mounts + i, (v->mount_count - i) * sizeof(*v->mounts));
     v->mounts[i] = m;
     v->mount_count++;
+    vfs_drop_index(v);
 }
 
 void vfs_destroy(Vfs* v)
 {
     for (size_t i = 0; i < v->archive_count; i++) pbo_close(v->archives[i]);
+    vfs_drop_index(v);
     Arena* arena = v->arena;
     memset(v, 0, sizeof(*v));
     v->arena = arena;
@@ -52,7 +56,7 @@ Arma_Error vfs_mount_pbo(Vfs* v, const char* path, const char* prefix_override)
         pre = fs_stem(string_view_s((char*)path));
     }
     Vfs_Mount m = {0};
-    m.prefix = normalize_prefix(v->arena, pre);
+    m.prefix = vfs_normalize_path(v->arena, pre);
     m.archive = a;
     add_mount(v, m);
     return ARMA_OK;
@@ -79,10 +83,12 @@ int vfs_mount_dir(Vfs* v, const char* dir)
 void vfs_mount_loose(Vfs* v, const char* dir, const char* prefix)
 {
     Vfs_Mount m = {0};
-    m.prefix = normalize_prefix(v->arena, string_view_s((char*)(prefix ? prefix : "")));
+    m.prefix = vfs_normalize_path(v->arena, string_view_s((char*)(prefix ? prefix : "")));
     m.dir = arena_strdup(v->arena, dir);
     add_mount(v, m);
 }
+
+// ---- reading ----
 
 static bool strip_prefix(String_View key, String_View prefix, String_View* rel)
 {
@@ -99,42 +105,11 @@ static bool strip_prefix(String_View key, String_View prefix, String_View* rel)
     return false;
 }
 
-bool vfs_find(const Vfs* v, String_View path, Pbo** archive, Pbo_Entry** entry)
+bool vfs_resolve(const Vfs* v, String_View path, Arena* scratch, Vfs_Hit* hit)
 {
-    Arena scratch = {0};
-    String_View key = normalize_prefix(&scratch, path);
-    bool found = false;
-    for (size_t i = 0; i < v->mount_count && !found; i++)
-    {
-        const Vfs_Mount* m = &v->mounts[i];
-        String_View rel;
-        if (!m->archive || !strip_prefix(key, m->prefix, &rel)) continue;
-        Pbo_Entry* e = pbo_find_normalized(m->archive, rel);
-        if (e)
-        {
-            if (archive) *archive = m->archive;
-            if (entry) *entry = e;
-            found = true;
-        }
-    }
-    arena_free(&scratch);
-    return found;
-}
-
-// The full path of a loose file (in `scratch`), or NULL when it does not exist.
-static char* loose_file(Arena* scratch, const Vfs_Mount* m, String_View rel)
-{
-    char* full = fs_join(scratch, m->dir, arena_strndup(scratch, rel.buffer, rel.length));
-    return fs_is_file(full) ? full : NULL;
-}
-
-Arma_Error vfs_read(const Vfs* v, String_View path, Arena* arena, uint8_t** out, size_t* size)
-{
-    *out = NULL;
-    *size = 0;
-    Arena scratch = {0};
-    String_View key = normalize_prefix(&scratch, path);
-    Arma_Error result = ARMA_ERR_NOT_FOUND;
+    memset(hit, 0, sizeof(*hit));
+    String_View key = vfs_normalize_path(scratch, path);
+    if (key.length == 0) return false;
     for (size_t i = 0; i < v->mount_count; i++)
     {
         const Vfs_Mount* m = &v->mounts[i];
@@ -145,19 +120,50 @@ Arma_Error vfs_read(const Vfs* v, String_View path, Arena* arena, uint8_t** out,
             Pbo_Entry* e = pbo_find_normalized(m->archive, rel);
             if (e)
             {
-                result = pbo_read_entry(m->archive, e, arena, out, size);
-                break;
+                hit->mount = m;
+                hit->entry = e;
+                return true;
             }
         }
         else
         {
-            char* full = loose_file(&scratch, m, rel);
-            if (full && arma_read_file(arena, full, out, size) == ARMA_OK)
+            char* full = fs_join(scratch, m->dir, arena_strndup(scratch, rel.buffer, rel.length));
+            if (fs_is_file(full))
             {
-                result = ARMA_OK;
-                break;
+                hit->mount = m;
+                hit->disk_path = full;
+                return true;
             }
         }
+    }
+    return false;
+}
+
+bool vfs_find(const Vfs* v, String_View path, Pbo** archive, Pbo_Entry** entry)
+{
+    Arena scratch = {0};
+    Vfs_Hit hit;
+    bool found = vfs_resolve(v, path, &scratch, &hit) && hit.entry;
+    if (found)
+    {
+        if (archive) *archive = hit.mount->archive;
+        if (entry) *entry = hit.entry;
+    }
+    arena_free(&scratch);
+    return found;
+}
+
+Arma_Error vfs_read(const Vfs* v, String_View path, Arena* arena, uint8_t** out, size_t* size)
+{
+    *out = NULL;
+    *size = 0;
+    Arena scratch = {0};
+    Vfs_Hit hit;
+    Arma_Error result = ARMA_ERR_NOT_FOUND;
+    if (vfs_resolve(v, path, &scratch, &hit))
+    {
+        result = hit.entry ? pbo_read_entry(hit.mount->archive, hit.entry, arena, out, size)
+                           : arma_read_file(arena, hit.disk_path, out, size);
     }
     arena_free(&scratch);
     return result;
@@ -166,21 +172,15 @@ Arma_Error vfs_read(const Vfs* v, String_View path, Arena* arena, uint8_t** out,
 bool vfs_exists(const Vfs* v, String_View path)
 {
     Arena scratch = {0};
-    String_View key = normalize_prefix(&scratch, path);
-    bool found = false;
-    for (size_t i = 0; i < v->mount_count && !found; i++)
-    {
-        const Vfs_Mount* m = &v->mounts[i];
-        String_View rel;
-        if (!strip_prefix(key, m->prefix, &rel)) continue;
-        if (m->archive) found = pbo_find_normalized(m->archive, rel) != NULL;
-        else found = loose_file(&scratch, m, rel) != NULL;
-    }
+    Vfs_Hit hit;
+    bool found = vfs_resolve(v, path, &scratch, &hit);
     arena_free(&scratch);
     return found;
 }
 
-String_View pbo_join_game_path(Arena* arena, String_View include, String_View from)
+// ---- paths ----
+
+String_View vfs_join_path(Arena* arena, String_View include, String_View from)
 {
     // Parts are slices of a backslash-normalised copy of `from` and `include`.
     char* inc = arena_strndup(arena, include.buffer ? include.buffer : "", include.length);

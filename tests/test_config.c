@@ -132,7 +132,7 @@ static bool mem_resolver(Cfg_Preprocessor* pp, String_View include, String_View 
                          String_View* contents)
 {
     (void)pp;
-    String_View p = pbo_join_game_path(arena, include, from);
+    String_View p = vfs_join_path(arena, include, from);
     for (int i = 0; i < 3; i++)
     {
         if (sv_eq_c(p, MEM_FILES[i].path))

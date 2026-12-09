@@ -1,6 +1,6 @@
 #include "arma/config.h"
 
-#include "arma/pbo.h"
+#include "arma/vfs.h"
 #include "utils/fs.h"
 
 #include <math.h>
@@ -328,7 +328,7 @@ bool cfg_vfs_resolver(Cfg_Preprocessor* pp, String_View include, String_View fro
     Vfs* v = (Vfs*)pp->user_data;
     *path = SV("");
     if (!v) return false;
-    String_View p = pbo_join_game_path(arena, include, from);
+    String_View p = vfs_join_path(arena, include, from);
     uint8_t* data;
     size_t size;
     if (vfs_read(v, p, arena, &data, &size) != ARMA_OK) return false;

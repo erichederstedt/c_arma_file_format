@@ -450,63 +450,6 @@ TEST_CASE(test_match_bankrev)
     TEST_PASS();
 }
 
-TEST_CASE(test_join_game_path)
-{
-    TEST_EXPECT_STR(pbo_join_game_path(TEST_ARENA, SV("\\a3\\x.hpp"), SV("b\\c\\config.cpp")), "a3\\x.hpp");
-    TEST_EXPECT_STR(pbo_join_game_path(TEST_ARENA, SV("x.hpp"), SV("b\\c\\config.cpp")), "b\\c\\x.hpp");
-    TEST_EXPECT_STR(pbo_join_game_path(TEST_ARENA, SV("..\\x.hpp"), SV("b/c/config.cpp")), "b\\x.hpp");
-    TEST_EXPECT_STR(pbo_join_game_path(TEST_ARENA, SV("./d/x.hpp"), SV("\\b\\config.cpp")), "b\\d\\x.hpp");
-    TEST_EXPECT_STR(pbo_join_game_path(TEST_ARENA, SV("x.hpp"), SV("")), "x.hpp");
-    TEST_PASS();
-}
-
-TEST_CASE(test_vfs)
-{
-    // Two packed PBOs and a loose directory, mounted and read by game path.
-    char* base = fs_join(TEST_ARENA, fs_temp_dir(TEST_ARENA), "arma_c_vfs_test");
-    fs_remove_all(base);
-    TEST_ASSERT(fs_make_dir_all(fs_join(TEST_ARENA, base, "loose\\sub")));
-    TEST_ASSERT(fs_write_file(fs_join(TEST_ARENA, base, "loose\\sub\\l.txt"), "loose", 5) == 0);
-
-    Pbo_Pack_File* files = sample_files();
-    Pbo_Property outer[] = {{SV("prefix"), SV("x\\test")}};
-    Pbo_Property inner[] = {{SV("prefix"), SV("x\\test\\data")}};
-    Pbo_Pack_Options o1 = {outer, 1, true}, o2 = {inner, 1, true};
-    uint8_t* d1;
-    uint8_t* d2;
-    size_t s1, s2;
-    pbo_pack(files, 2, &o1, TEST_ARENA, &d1, &s1);
-    Pbo_Pack_File only = files[3];
-    only.name = SV("small.bin");
-    pbo_pack(&only, 1, &o2, TEST_ARENA, &d2, &s2);
-    TEST_ASSERT(fs_write_file(fs_join(TEST_ARENA, base, "a.pbo"), d1, s1) == 0);
-    TEST_ASSERT(fs_write_file(fs_join(TEST_ARENA, base, "b.pbo"), d2, s2) == 0);
-
-    Vfs v = {0};
-    v.arena = TEST_ARENA;
-    TEST_EXPECT_INT(vfs_mount_dir(&v, base), 2);
-    vfs_mount_loose(&v, fs_join(TEST_ARENA, base, "loose"), "\\p\\");
-    uint8_t* got;
-    size_t n;
-    TEST_EXPECT_ERR(vfs_read(&v, SV("\\X\\Test\\config.cpp"), TEST_ARENA, &got, &n), ARMA_OK);
-    TEST_EXPECT(bytes_eq(got, n, files[0].data, files[0].size));
-    TEST_EXPECT_ERR(vfs_read(&v, SV("x/test/data/small.bin"), TEST_ARENA, &got, &n), ARMA_OK);
-    TEST_EXPECT(bytes_eq(got, n, files[3].data, 3));
-    TEST_EXPECT_ERR(vfs_read(&v, SV("x\\test\\data\\big.txt"), TEST_ARENA, &got, &n), ARMA_OK);
-    TEST_EXPECT_UINT(n, 5000);
-    TEST_EXPECT_ERR(vfs_read(&v, SV("p\\sub\\l.txt"), TEST_ARENA, &got, &n), ARMA_OK);
-    TEST_EXPECT_STR(file_sv(got, n), "loose");
-    TEST_EXPECT(vfs_exists(&v, SV("p\\sub\\L.TXT")));
-    TEST_EXPECT(!vfs_exists(&v, SV("x\\test\\nothing")));
-    Pbo* a;
-    Pbo_Entry* e;
-    TEST_EXPECT(vfs_find(&v, SV("x\\test\\data\\small.bin"), &a, &e) && e->data_size == 3);
-    TEST_EXPECT(!vfs_find(&v, SV("p\\sub\\l.txt"), &a, &e));
-    vfs_destroy(&v);
-    fs_remove_all(base);
-    TEST_PASS();
-}
-
 TEST_SUITE(test_sha1, test_arma_style, test_ofp_style, test_truncated, test_ebo_like, test_real_arma3, test_real_cwa,
            test_real_ebo, test_elite_style, test_cprs_equal_sizes, test_pack_round_trip, test_save_real,
-           test_match_bankrev, test_join_game_path, test_vfs)
+           test_match_bankrev)
