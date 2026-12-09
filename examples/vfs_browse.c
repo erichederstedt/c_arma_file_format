@@ -5,9 +5,9 @@ Usage: vfs_browse <Arma 3 directory> [folder]      (folder: a3\soft_f\offroad_01
 
 Steps:
   1. vfs_mount_dir     mounts every PBO below Addons under its prefix
-  2. vfs_dir_open      lists one folder by index (vfs_dir_entry_count, vfs_dir_entry): files and subfolders,
-                       from whichever PBO (or loose folder) has them
-  3. Vfs_Entry.dir     leads into each subfolder, to walk everything below and total the files by extension
+  2. vfs_entry         finds the folder, listed by index (vfs_sub_entry_count, vfs_sub_entry): files and
+                       subfolders, from whichever PBO (or loose folder) has them
+  3. walking           each subfolder is an entry listed the same way, to total the files below by extension
   4. vfs_read          reads a file, here to look at its first bytes
 */
 
@@ -19,22 +19,22 @@ Steps:
 static void list_folder(Vfs* vfs, String_View folder)
 {
     // 2. One folder, by index. Entries come in case-insensitive name order; each file says where it is stored.
-    const Vfs_Dir* dir = vfs_dir_open(vfs, folder);
-    if (!dir)
+    const Vfs_Entry* dir = vfs_entry(vfs, folder);
+    if (!dir || !dir->is_dir)
     {
         printf(SV_FMT ": no such folder\n", SV_ARG(folder));
         return;
     }
-    size_t count = vfs_dir_entry_count(dir);
+    size_t count = vfs_sub_entry_count(dir);
     printf(SV_FMT " (%zu entries)\n", SV_ARG(folder), count);
     for (size_t i = 0; i < count; i++)
     {
-        Vfs_Entry e = vfs_dir_entry(dir, i);
-        if (e.dir) printf("  %-40.*s %10s\n", SV_ARG(e.name), "<folder>");
-        else if (e.archive)
-            printf("  %-40.*s %10llu   in " SV_FMT "\n", SV_ARG(e.name), (unsigned long long)e.size,
-                   SV_ARG(pbo_prefix(e.archive)));
-        else printf("  %-40.*s %10llu   %s\n", SV_ARG(e.name), (unsigned long long)e.size, e.disk_path);
+        const Vfs_Entry* e = vfs_sub_entry(dir, i);
+        if (e->is_dir) printf("  %-40.*s %10s\n", SV_ARG(e->name), "<folder>");
+        else if (e->archive)
+            printf("  %-40.*s %10llu   in " SV_FMT "\n", SV_ARG(e->name), (unsigned long long)e->size,
+                   SV_ARG(pbo_prefix(e->archive)));
+        else printf("  %-40.*s %10llu   %s\n", SV_ARG(e->name), (unsigned long long)e->size, e->disk_path);
     }
 }
 
@@ -51,21 +51,21 @@ typedef struct Totals
     size_t ext_count, files, folders;
 } Totals;
 
-// 3. Everything below a folder, depth first: an entry that is a folder carries it in `dir`, to list in turn.
-static void add_folder(Totals* t, const Vfs_Dir* dir)
+// 3. Everything below a folder, depth first: a subfolder's entry is listed the same way.
+static void add_folder(Totals* t, const Vfs_Entry* dir)
 {
-    for (size_t n = 0; n < vfs_dir_entry_count(dir); n++)
+    for (size_t n = 0; n < vfs_sub_entry_count(dir); n++)
     {
-        Vfs_Entry e = vfs_dir_entry(dir, n);
-        if (e.dir)
+        const Vfs_Entry* e = vfs_sub_entry(dir, n);
+        if (e->is_dir)
         {
             t->folders++;
-            add_folder(t, e.dir);
+            add_folder(t, e);
             continue;
         }
         t->files++;
-        long long dot = sv_last_index_byte(e.name, '.');
-        String_View ext = dot < 0 ? SV("(none)") : sv_from(e.name, (size_t)dot);
+        long long dot = sv_last_index_byte(e->name, '.');
+        String_View ext = dot < 0 ? SV("(none)") : sv_from(e->name, (size_t)dot);
         size_t i = 0;
         while (i < t->ext_count && !sv_eq_fold(string_view_s(t->ext[i].ext), ext)) i++;
         if (i == t->ext_count && t->ext_count < 64 && ext.length < sizeof(t->ext[0].ext))
@@ -76,16 +76,15 @@ static void add_folder(Totals* t, const Vfs_Dir* dir)
         if (i < t->ext_count)
         {
             t->ext[i].files++;
-            t->ext[i].bytes += e.size;
+            t->ext[i].bytes += e->size;
         }
     }
 }
 
 static void totals_by_extension(Vfs* vfs, String_View folder)
 {
-    const Vfs_Dir* dir = vfs_dir_open(vfs, folder);
-    if (!dir) return;
     Totals t = {0};
+    const Vfs_Entry* dir = vfs_entry(vfs, folder);
     add_folder(&t, dir);
 
     printf("\nbelow " SV_FMT ": %zu files in %zu folders\n", SV_ARG(folder), t.files, t.folders);

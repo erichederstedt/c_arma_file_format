@@ -103,29 +103,36 @@ TEST_CASE(test_entry)
 {
     Vfs v;
     char* base = make_tree(&v);
-    Vfs_Entry e;
-    TEST_EXPECT(vfs_entry(&v, SV(""), &e) && e.is_dir);
-    TEST_EXPECT(vfs_entry(&v, SV("\\"), &e) && e.is_dir && e.path.length == 0);
-    TEST_EXPECT(vfs_entry(&v, SV("x"), &e) && e.is_dir && e.dir);
-    TEST_EXPECT(vfs_entry(&v, SV("X/Test/Data/"), &e) && e.is_dir && e.dir);
-    TEST_EXPECT(vfs_entry(&v, SV("x\\test\\config.cpp"), &e) && !e.is_dir && !e.dir);
-    TEST_EXPECT(!vfs_entry(&v, SV("x\\nothing"), &e));
+    const Vfs_Entry* e = vfs_entry(&v, SV(""));
+    TEST_EXPECT(e && e->is_dir && !e->parent); // the root
+    e = vfs_entry(&v, SV("\\"));
+    TEST_EXPECT(e && e->is_dir && e->path.length == 0);
+    TEST_EXPECT(vfs_entry(&v, SV("x"))->is_dir);
+    TEST_EXPECT(vfs_entry(&v, SV("X/Test/Data/"))->is_dir);
+    TEST_EXPECT(!vfs_entry(&v, SV("x\\test\\config.cpp"))->is_dir);
+    TEST_EXPECT(!vfs_entry(&v, SV("x\\nothing")));
+    // The same path gives the same entry.
+    TEST_EXPECT(vfs_entry(&v, SV("x\\test")) == vfs_entry(&v, SV("X/TEST/")));
 
-    TEST_ASSERT(vfs_entry(&v, SV("\\X\\TEST\\DATA\\BIG.TXT"), &e));
-    TEST_EXPECT(!e.is_dir);
-    TEST_EXPECT_STR(e.path, "x\\test\\data\\big.txt");
-    TEST_EXPECT_STR(e.name, "big.txt");
-    TEST_EXPECT_UINT(e.size, 5000);
-    TEST_EXPECT(e.archive == v.archives[0] && e.entry && !e.disk_path);
+    e = vfs_entry(&v, SV("\\X\\TEST\\DATA\\BIG.TXT"));
+    TEST_ASSERT(e);
+    TEST_EXPECT(!e->is_dir);
+    TEST_EXPECT_STR(e->path, "x\\test\\data\\big.txt");
+    TEST_EXPECT_STR(e->name, "big.txt");
+    TEST_EXPECT_UINT(e->size, 5000);
+    TEST_EXPECT(e->archive == v.archives[0] && e->entry && !e->disk_path);
 
-    TEST_ASSERT(vfs_entry(&v, SV("x\\test\\config.cpp"), &e));
-    TEST_EXPECT(e.archive == v.archives[0]); // a.pbo was mounted before over\ (same prefix)
-    TEST_EXPECT_UINT(e.timestamp, 1700000000);
+    e = vfs_entry(&v, SV("x\\test\\config.cpp"));
+    TEST_ASSERT(e);
+    TEST_EXPECT(e->archive == v.archives[0]); // a.pbo was mounted before over\ (same prefix)
+    TEST_EXPECT_UINT(e->timestamp, 1700000000);
 
-    TEST_ASSERT(vfs_entry(&v, SV("x\\test\\extra.txt"), &e));
-    TEST_EXPECT(!e.archive && e.disk_path && e.size == 5);
-    TEST_ASSERT(vfs_entry(&v, SV("p\\sub"), &e));
-    TEST_EXPECT(e.is_dir && e.disk_path);
+    e = vfs_entry(&v, SV("x\\test\\extra.txt"));
+    TEST_ASSERT(e);
+    TEST_EXPECT(!e->archive && e->disk_path && e->size == 5);
+    e = vfs_entry(&v, SV("p\\sub"));
+    TEST_ASSERT(e);
+    TEST_EXPECT(e->is_dir && e->disk_path);
     vfs_destroy(&v);
     fs_remove_all(base);
     TEST_PASS();
@@ -133,13 +140,13 @@ TEST_CASE(test_entry)
 
 static String_View list(Vfs* v, const char* path)
 {
-    const Vfs_Dir* d = vfs_dir_open(v, string_view_s((char*)path));
-    if (!d) return SV("(none)");
+    const Vfs_Entry* d = vfs_entry(v, string_view_s((char*)path));
+    if (!d || !d->is_dir) return SV("(none)");
     char* out = arena_strdup(TEST_ARENA, "");
-    for (size_t i = 0; i < vfs_dir_entry_count(d); i++)
+    for (size_t i = 0; i < vfs_sub_entry_count(d); i++)
     {
-        Vfs_Entry e = vfs_dir_entry(d, i);
-        out = arena_printf(TEST_ARENA, "%s%s" SV_FMT "%s", out, out[0] ? " " : "", SV_ARG(e.name), e.is_dir ? "/" : "");
+        const Vfs_Entry* e = vfs_sub_entry(d, i);
+        out = arena_printf(TEST_ARENA, "%s%s" SV_FMT "%s", out, out[0] ? " " : "", SV_ARG(e->name), e->is_dir ? "/" : "");
     }
     return string_view_s(out);
 }
@@ -156,50 +163,53 @@ TEST_CASE(test_dir)
     TEST_EXPECT_STR(list(&v, "x\\test\\config.cpp"), "(none)");
     TEST_EXPECT_STR(list(&v, "nothing"), "(none)");
 
-    const Vfs_Dir* d = vfs_dir_open(&v, SV("x\\test\\data"));
+    const Vfs_Entry* d = vfs_entry(&v, SV("x\\test\\data"));
     TEST_ASSERT(d);
-    TEST_EXPECT_UINT(vfs_dir_entry_count(d), 3);
-    Vfs_Entry e = vfs_dir_entry(d, 2);
-    TEST_EXPECT_STR(e.path, "x\\test\\data\\small.bin");
-    TEST_EXPECT(e.archive == v.archives[1] && e.size == 3);
-    TEST_EXPECT(!e.dir); // files have no folder
-    e = vfs_dir_entry(d, 0); // in any order, as often as wanted
-    TEST_EXPECT_STR(e.name, "big.txt");
-    e = vfs_dir_entry(d, 3);
-    TEST_EXPECT(e.name.length == 0 && e.path.length == 0 && !e.is_dir && !e.dir && !e.archive);
+    TEST_EXPECT_UINT(vfs_sub_entry_count(d), 3);
+    const Vfs_Entry* e = vfs_sub_entry(d, 2);
+    TEST_ASSERT(e);
+    TEST_EXPECT_STR(e->path, "x\\test\\data\\small.bin");
+    TEST_EXPECT(e->archive == v.archives[1] && e->size == 3);
+    TEST_EXPECT(e == vfs_entry(&v, SV("x\\test\\data\\small.bin"))); // the same entry either way
+    TEST_EXPECT_STR(vfs_sub_entry(d, 0)->name, "big.txt"); // in any order, as often as wanted
+    TEST_EXPECT(!vfs_sub_entry(d, 3));
 
-    // A folder entry leads into the folder, the same one vfs_dir_open gives.
-    e = vfs_dir_entry(vfs_dir_open(&v, SV("x\\test")), 1);
-    TEST_EXPECT_STR(e.name, "data");
-    TEST_EXPECT(e.is_dir && e.dir == d);
-    TEST_ASSERT(vfs_entry(&v, SV("x"), &e));
-    TEST_EXPECT(e.dir == vfs_dir_open(&v, SV("x")));
+    // A folder's entry is the folder: list it the same way.
+    e = vfs_sub_entry(vfs_entry(&v, SV("x\\test")), 1);
+    TEST_EXPECT_STR(e->name, "data");
+    TEST_EXPECT(e->is_dir && e == d);
 
-    // A failed open is NULL, which lists as empty.
-    TEST_EXPECT(!vfs_dir_open(&v, SV("nothing")));
-    TEST_EXPECT(!vfs_dir_open(&v, SV("x\\test\\config.cpp")));
-    TEST_EXPECT_UINT(vfs_dir_entry_count(NULL), 0);
-    TEST_EXPECT(vfs_dir_entry(NULL, 0).name.length == 0);
+    // Each entry knows its folder; the root has none.
+    TEST_EXPECT(vfs_sub_entry(d, 0)->parent == d);
+    TEST_EXPECT(d->parent == vfs_entry(&v, SV("x\\test")));
+    TEST_EXPECT(d->parent->parent->parent == vfs_entry(&v, SV("")));
+    TEST_EXPECT(!d->parent->parent->parent->parent);
+
+    // A file, or NULL, lists as empty.
+    TEST_EXPECT_UINT(vfs_sub_entry_count(vfs_entry(&v, SV("x\\test\\config.cpp"))), 0);
+    TEST_EXPECT(!vfs_sub_entry(vfs_entry(&v, SV("x\\test\\config.cpp")), 0));
+    TEST_EXPECT_UINT(vfs_sub_entry_count(NULL), 0);
+    TEST_EXPECT(!vfs_sub_entry(NULL, 0));
     vfs_destroy(&v);
     fs_remove_all(base);
     TEST_PASS();
 }
 
 // Depth first through the entries' folders, leaving out what is below `skip`.
-static void walk_into(const Vfs_Dir* d, const char* skip, char** out)
+static void walk_into(const Vfs_Entry* d, const char* skip, char** out)
 {
-    for (size_t i = 0; i < vfs_dir_entry_count(d); i++)
+    for (size_t i = 0; i < vfs_sub_entry_count(d); i++)
     {
-        Vfs_Entry e = vfs_dir_entry(d, i);
-        *out = arena_printf(TEST_ARENA, "%s%s" SV_FMT "%s", *out, (*out)[0] ? " " : "", SV_ARG(e.path), e.dir ? "/" : "");
-        if (e.dir && !(skip && sv_eq_c(e.path, skip))) walk_into(e.dir, skip, out);
+        const Vfs_Entry* e = vfs_sub_entry(d, i);
+        *out = arena_printf(TEST_ARENA, "%s%s" SV_FMT "%s", *out, (*out)[0] ? " " : "", SV_ARG(e->path), e->is_dir ? "/" : "");
+        if (e->is_dir && !(skip && sv_eq_c(e->path, skip))) walk_into(e, skip, out);
     }
 }
 
 static String_View walk(Vfs* v, const char* root, const char* skip)
 {
-    const Vfs_Dir* d = vfs_dir_open(v, string_view_s((char*)root));
-    if (!d) return SV("(none)");
+    const Vfs_Entry* d = vfs_entry(v, string_view_s((char*)root));
+    if (!d || !d->is_dir) return SV("(none)");
     char* out = arena_strdup(TEST_ARENA, "");
     walk_into(d, skip, &out);
     return string_view_s(out);
@@ -262,20 +272,20 @@ typedef struct Real_Walk
     size_t files, dirs, misses;
 } Real_Walk;
 
-static void real_walk(Real_Walk* w, const Vfs_Dir* d)
+static void real_walk(Real_Walk* w, const Vfs_Entry* d)
 {
-    for (size_t i = 0; i < vfs_dir_entry_count(d); i++)
+    for (size_t i = 0; i < vfs_sub_entry_count(d); i++)
     {
-        Vfs_Entry e = vfs_dir_entry(d, i);
-        if (e.dir) w->dirs++;
+        const Vfs_Entry* e = vfs_sub_entry(d, i);
+        if (e->is_dir) w->dirs++;
         else w->files++;
+        if (e->parent != d) w->misses++;
         if ((w->files + w->dirs) % 97 == 0)
         {
-            Vfs_Entry again;
-            if (!vfs_entry(w->v, e.path, &again) || again.dir != e.dir || again.size != e.size) w->misses++;
-            if (!e.dir && !vfs_exists(w->v, e.path)) w->misses++;
+            if (vfs_entry(w->v, e->path) != e) w->misses++;
+            if (!e->is_dir && !vfs_exists(w->v, e->path)) w->misses++;
         }
-        if (e.dir) real_walk(w, e.dir);
+        if (e->is_dir) real_walk(w, e);
     }
 }
 
@@ -287,19 +297,18 @@ TEST_CASE(test_real_arma3)
     v.arena = TEST_ARENA;
     TEST_EXPECT(vfs_mount_dir(&v, addons) > 100);
 
-    Vfs_Entry e;
-    TEST_ASSERT(vfs_entry(&v, SV("\\A3\\Soft_F\\Offroad_01\\config.bin"), &e));
-    TEST_EXPECT(e.archive && !e.is_dir && e.size > 0);
-    TEST_EXPECT(vfs_dir_open(&v, SV("a3\\data_f")) != NULL);
+    const Vfs_Entry* e = vfs_entry(&v, SV("\\A3\\Soft_F\\Offroad_01\\config.bin"));
+    TEST_ASSERT(e);
+    TEST_EXPECT(e->archive && !e->is_dir && e->size > 0);
+    TEST_EXPECT(vfs_entry(&v, SV("a3\\data_f"))->is_dir);
 
-    // Every node is reached once by a walk of the root, and a stat of each finds it again.
+    // Every entry is reached once by a walk of the root, under its parent, and a lookup of its path finds it.
     Real_Walk w = {&v, 0, 0, 0};
-    real_walk(&w, vfs_dir_open(&v, SV("")));
-    size_t files = w.files, dirs = w.dirs, misses = w.misses;
-    TEST_EXPECT_UINT(files, v.index_files);
-    TEST_EXPECT_UINT(dirs, v.index_dirs);
-    TEST_EXPECT_UINT(misses, 0);
-    printf("  %zu files, %zu folders\n", files, dirs);
+    real_walk(&w, vfs_entry(&v, SV("")));
+    TEST_EXPECT_UINT(w.files, v.index_files);
+    TEST_EXPECT_UINT(w.dirs, v.index_dirs);
+    TEST_EXPECT_UINT(w.misses, 0);
+    printf("  %zu files, %zu folders\n", w.files, w.dirs);
     vfs_destroy(&v);
     TEST_PASS();
 }

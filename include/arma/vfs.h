@@ -11,12 +11,12 @@ its prefix, so `\a3\ui_f\hpp\defineCommon.inc` is found in the PBO with prefix `
     size_t size;
     err = vfs_read(&vfs, SV("\\a3\\data_f\\config.bin"), &arena, &data, &size);
 
-    const Vfs_Dir* dir = vfs_dir_open(&vfs, SV("a3\\soft_f")); // NULL when it is not a folder
-    for (size_t i = 0; i < vfs_dir_entry_count(dir); i++)
+    const Vfs_Entry* dir = vfs_entry(&vfs, SV("a3\\soft_f")); // NULL when nothing is there
+    for (size_t i = 0; i < vfs_sub_entry_count(dir); i++)
     {
-        Vfs_Entry e = vfs_dir_entry(dir, i);
-        ... e.name, e.size ...
-        if (e.dir) ... list e.dir the same way to walk the tree ...
+        const Vfs_Entry* e = vfs_sub_entry(dir, i);
+        ... e->name, e->size, e->parent ...
+        if (e->is_dir) ... list e the same way to walk the tree ...
     }
 
     vfs_destroy(&vfs);
@@ -31,8 +31,8 @@ first. Reading, finding and listing all agree on it.
 Reading (`vfs_read`, `vfs_exists`, `vfs_find`) looks the path up in the mounts directly. Listing
 and `vfs_entry` use a folder index of every mount, built on the first call that needs it and rebuilt after a
 mount is added. Loose folders are walked on disk when it is built, so their listing is a snapshot: files that
-change afterwards are read as they are now but listed as they were. A `Vfs_Dir` (and an entry's `dir`) must
-not be used across a mount.
+change afterwards are read as they are now but listed as they were. The entries belong to the index: they need
+no freeing, and must not be used across a mount or after `vfs_destroy`.
 */
 
 #ifndef ARMA_VFS_H
@@ -47,8 +47,22 @@ typedef struct Vfs_Mount
     char* dir;          // for loose folder mounts
 } Vfs_Mount;
 
-typedef struct Vfs_Node Vfs_Node; // a file or folder of the index
-typedef struct Vfs_Node Vfs_Dir;  // a folder of the index, handed out read-only; owned by the Vfs
+// A file or folder of the index.
+typedef struct Vfs_Entry Vfs_Entry;
+struct Vfs_Entry
+{
+    String_View name;      // the last part of the path, as stored (prefix folders are lowercase)
+    String_View path;      // normalised game path
+    bool is_dir;
+    const Vfs_Entry* parent;    // the folder holding it; NULL for the root
+    const Vfs_Entry** children; // folders: in case-insensitive name order (see vfs_sub_entry)
+    size_t child_count, child_cap;
+    uint64_t size;         // files: the unpacked size
+    uint32_t timestamp;    // files in a PBO: the entry's timestamp (Unix time); otherwise 0
+    Pbo* archive;          // files in a PBO: the archive and the entry
+    Pbo_Entry* entry;
+    const char* disk_path; // loose files and folders: the path on disk
+};
 
 typedef struct Vfs
 {
@@ -57,10 +71,10 @@ typedef struct Vfs
     size_t archive_count, archive_cap;
     Vfs_Mount* mounts; // in priority order: longest prefix first, then mount order
     size_t mount_count, mount_cap;
-    // The folder index (see above): the root folder, NULL until it is needed, and a hash table of every node by
+    // The folder index (see above): the root folder, NULL until it is needed, and a hash table of every entry by
     // its normalised path.
-    Vfs_Node* index;
-    Vfs_Node** index_slots;
+    Vfs_Entry* index;
+    Vfs_Entry** index_slots;
     size_t index_cap;
     Arena index_arena;
     size_t index_files, index_dirs;
@@ -86,29 +100,12 @@ bool vfs_find(const Vfs* v, String_View path, Pbo** archive, Pbo_Entry** entry);
 
 // ---- listing ----
 
-typedef struct Vfs_Entry
-{
-    String_View name;      // the last part of the path, as stored (prefix folders are lowercase)
-    String_View path;      // normalised game path
-    bool is_dir;
-    const Vfs_Dir* dir;    // folders: the folder, for vfs_dir_entry_count and vfs_dir_entry; NULL for files
-    uint64_t size;         // files: the unpacked size
-    uint32_t timestamp;    // files in a PBO: the entry's timestamp (Unix time); otherwise 0
-    Pbo* archive;          // files in a PBO: the archive and the entry
-    Pbo_Entry* entry;
-    const char* disk_path; // loose files and folders: the path on disk
-} Vfs_Entry;
+// A file or folder by path; NULL when there is none. The root folder is "".
+const Vfs_Entry* vfs_entry(Vfs* v, String_View path);
 
-// A file or folder by path; false when there is none. The root folder is "".
-bool vfs_entry(Vfs* v, String_View path, Vfs_Entry* out);
-
-/*
-The entries of one folder, by index, in case-insensitive name order. A `Vfs_Dir` needs no closing: it is part
-of the index. The count is 0 and an entry is zeroed for a NULL folder or an index out of range.
-*/
-const Vfs_Dir* vfs_dir_open(Vfs* v, String_View path); // NULL when the path is not a folder
-size_t vfs_dir_entry_count(const Vfs_Dir* d);
-Vfs_Entry vfs_dir_entry(const Vfs_Dir* d, size_t index); // index 0 .. vfs_dir_entry_count - 1
+// The entries of a folder, by index. The count is 0, and every entry NULL, for a file or a NULL folder.
+size_t vfs_sub_entry_count(const Vfs_Entry* dir);
+const Vfs_Entry* vfs_sub_entry(const Vfs_Entry* dir, size_t index); // NULL for an index out of range
 
 // ---- paths ----
 

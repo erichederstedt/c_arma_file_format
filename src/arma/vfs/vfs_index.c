@@ -1,5 +1,5 @@
 /*
-The folder index behind listing and vfs_entry: one node per file and folder of every mount, in a tree, and a
+The folder index behind listing and vfs_entry: one Vfs_Entry per file and folder of every mount, in a tree, and a
 map from normalised path to node. Mounts are visited in priority order and a path already in the index is
 not added again, so the index holds the same copy of each file that reading gets.
 */
@@ -15,7 +15,7 @@ typedef struct Builder
 {
     Vfs* v;
     Arena* arena;
-    Vfs_Node** dirs; // every folder, for sorting at the end
+    Vfs_Entry** dirs; // every folder, for sorting at the end
     size_t dir_count, dir_cap;
 } Builder;
 
@@ -26,27 +26,27 @@ static size_t slot_of(const Vfs* v, String_View key)
     return (size_t)arma_fnv1a64(key.buffer, key.length) & (v->index_cap - 1);
 }
 
-static Vfs_Node* lookup(const Vfs* v, String_View key)
+static Vfs_Entry* lookup(const Vfs* v, String_View key)
 {
     if (!v->index_cap) return NULL;
     for (size_t i = slot_of(v, key);; i = (i + 1) & (v->index_cap - 1))
     {
-        Vfs_Node* n = v->index_slots[i];
+        Vfs_Entry* n = v->index_slots[i];
         if (!n) return NULL;
         if (sv_eq(n->path, key)) return n;
     }
 }
 
-static void insert(Vfs* v, Vfs_Node* n)
+static void insert(Vfs* v, Vfs_Entry* n)
 {
     size_t count = v->index_files + v->index_dirs + 1; // the root too
     if ((count + 1) * 2 > v->index_cap)
     {
         // Grow to keep the table at most half full.
         size_t cap = v->index_cap ? v->index_cap * 2 : 1024;
-        Vfs_Node** old = v->index_slots;
+        Vfs_Entry** old = v->index_slots;
         size_t old_cap = v->index_cap;
-        v->index_slots = (Vfs_Node**)calloc(cap, sizeof(*v->index_slots));
+        v->index_slots = (Vfs_Entry**)calloc(cap, sizeof(*v->index_slots));
         if (!v->index_slots) abort();
         v->index_cap = cap;
         for (size_t i = 0; i < old_cap; i++)
@@ -58,8 +58,9 @@ static void insert(Vfs* v, Vfs_Node* n)
     v->index_slots[i] = n;
 }
 
-static void add_child(Builder* b, Vfs_Node* parent, Vfs_Node* child)
+static void add_child(Builder* b, Vfs_Entry* parent, Vfs_Entry* child)
 {
+    child->parent = parent;
     *ARRAY_PUSH(b->arena, parent->children, parent->child_count, parent->child_cap) = child;
     insert(b->v, child);
 }
@@ -74,16 +75,16 @@ static String_View after_last_backslash(String_View s)
 The folder at `key` (normalised) with `display` its same-length display spelling, made along with any missing
 parents. NULL when a file is in the way. Both strings must outlive the index.
 */
-static Vfs_Node* folder(Builder* b, String_View key, String_View display)
+static Vfs_Entry* folder(Builder* b, String_View key, String_View display)
 {
-    Vfs_Node* n = lookup(b->v, key);
+    Vfs_Entry* n = lookup(b->v, key);
     if (n) return n->is_dir ? n : NULL;
 
     long long at = sv_last_index_byte(key, '\\');
-    Vfs_Node* parent = at < 0 ? b->v->index : folder(b, sv_slice(key, 0, (size_t)at), sv_slice(display, 0, (size_t)at));
+    Vfs_Entry* parent = at < 0 ? b->v->index : folder(b, sv_slice(key, 0, (size_t)at), sv_slice(display, 0, (size_t)at));
     if (!parent) return NULL;
 
-    n = ARENA_NEW(b->arena, Vfs_Node);
+    n = ARENA_NEW(b->arena, Vfs_Entry);
     n->is_dir = true;
     n->path = key;
     n->name = after_last_backslash(display);
@@ -94,14 +95,14 @@ static Vfs_Node* folder(Builder* b, String_View key, String_View display)
 }
 
 // A file node, unless the path is already taken (by a mount that wins, or a folder).
-static Vfs_Node* file(Builder* b, String_View key, String_View display)
+static Vfs_Entry* file(Builder* b, String_View key, String_View display)
 {
     if (lookup(b->v, key)) return NULL;
     long long at = sv_last_index_byte(key, '\\');
-    Vfs_Node* parent = at < 0 ? b->v->index : folder(b, sv_slice(key, 0, (size_t)at), sv_slice(display, 0, (size_t)at));
+    Vfs_Entry* parent = at < 0 ? b->v->index : folder(b, sv_slice(key, 0, (size_t)at), sv_slice(display, 0, (size_t)at));
     if (!parent) return NULL;
 
-    Vfs_Node* n = ARENA_NEW(b->arena, Vfs_Node);
+    Vfs_Entry* n = ARENA_NEW(b->arena, Vfs_Entry);
     n->path = key;
     n->name = after_last_backslash(display);
     add_child(b, parent, n);
@@ -149,7 +150,7 @@ static void index_archive(Builder* b, const Vfs_Mount* m)
         String_View display, key;
         join(b, m->prefix, rel, &display, &key);
         if (!usable(key)) continue;
-        Vfs_Node* n = file(b, key, display);
+        Vfs_Entry* n = file(b, key, display);
         if (!n) continue;
         n->archive = a;
         n->entry = e;
@@ -162,7 +163,7 @@ static void index_loose(Builder* b, const Vfs_Mount* m)
 {
     String_View top_display, top_key;
     join(b, m->prefix, SV(""), &top_display, &top_key);
-    Vfs_Node* top = top_key.length ? folder(b, top_key, top_display) : b->v->index;
+    Vfs_Entry* top = top_key.length ? folder(b, top_key, top_display) : b->v->index;
     if (top && !top->disk_path) top->disk_path = m->dir;
 
     size_t root_len = strlen(m->dir);
@@ -178,13 +179,13 @@ static void index_loose(Builder* b, const Vfs_Mount* m)
         if (!usable(key)) continue;
         if (e.is_dir)
         {
-            Vfs_Node* n = folder(b, key, display);
+            Vfs_Entry* n = folder(b, key, display);
             if (n && !n->disk_path) n->disk_path = arena_strdup(b->arena, e.path);
             else if (!n) fs_walker_skip(&w); // a file of a winning mount has this name
         }
         else
         {
-            Vfs_Node* n = file(b, key, display);
+            Vfs_Entry* n = file(b, key, display);
             if (!n) continue;
             n->disk_path = arena_strdup(b->arena, e.path);
             n->size = e.size;
@@ -195,12 +196,12 @@ static void index_loose(Builder* b, const Vfs_Mount* m)
 
 static int node_compare(const void* x, const void* y)
 {
-    const Vfs_Node* a = *(const Vfs_Node* const*)x;
-    const Vfs_Node* b = *(const Vfs_Node* const*)y;
+    const Vfs_Entry* a = *(const Vfs_Entry* const*)x;
+    const Vfs_Entry* b = *(const Vfs_Entry* const*)y;
     return sv_compare(a->path, b->path);
 }
 
-static void sort_children(Vfs_Node* n)
+static void sort_children(Vfs_Entry* n)
 {
     if (n->child_count > 1) qsort(n->children, n->child_count, sizeof(*n->children), node_compare);
 }
@@ -213,7 +214,7 @@ static void build_index(Vfs* v)
     b.arena = &v->index_arena;
     v->index_files = v->index_dirs = 0;
 
-    v->index = ARENA_NEW(b.arena, Vfs_Node);
+    v->index = ARENA_NEW(b.arena, Vfs_Entry);
     v->index->is_dir = true;
     v->index->path = v->index->name = SV("");
     insert(v, v->index);
@@ -237,51 +238,21 @@ void vfs_drop_index(Vfs* v)
     v->index_files = v->index_dirs = 0;
 }
 
-static const Vfs_Node* find_node(Vfs* v, String_View path)
+const Vfs_Entry* vfs_entry(Vfs* v, String_View path)
 {
     build_index(v);
     Arena scratch = {0};
-    const Vfs_Node* n = lookup(v, vfs_normalize_path(&scratch, path));
+    const Vfs_Entry* n = lookup(v, vfs_normalize_path(&scratch, path));
     arena_free(&scratch);
     return n;
 }
 
-static void fill(const Vfs_Node* n, Vfs_Entry* out)
+size_t vfs_sub_entry_count(const Vfs_Entry* dir)
 {
-    out->name = n->name;
-    out->path = n->path;
-    out->is_dir = n->is_dir;
-    out->dir = n->is_dir ? n : NULL;
-    out->size = n->size;
-    out->timestamp = n->timestamp;
-    out->archive = n->archive;
-    out->entry = n->entry;
-    out->disk_path = n->disk_path;
+    return dir ? dir->child_count : 0;
 }
 
-bool vfs_entry(Vfs* v, String_View path, Vfs_Entry* out)
+const Vfs_Entry* vfs_sub_entry(const Vfs_Entry* dir, size_t index)
 {
-    const Vfs_Node* n = find_node(v, path);
-    if (n) fill(n, out);
-    return n != NULL;
-}
-
-// ---- one folder ----
-
-const Vfs_Dir* vfs_dir_open(Vfs* v, String_View path)
-{
-    const Vfs_Node* n = find_node(v, path);
-    return n && n->is_dir ? n : NULL;
-}
-
-size_t vfs_dir_entry_count(const Vfs_Dir* d)
-{
-    return d ? d->child_count : 0;
-}
-
-Vfs_Entry vfs_dir_entry(const Vfs_Dir* d, size_t index)
-{
-    Vfs_Entry e = {0};
-    if (d && index < d->child_count) fill(d->children[index], &e);
-    return e;
+    return dir && index < dir->child_count ? dir->children[index] : NULL;
 }
