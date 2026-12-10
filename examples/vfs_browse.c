@@ -64,8 +64,8 @@ static void add_folder(Totals* t, const Vfs_Entry* dir)
             continue;
         }
         t->files++;
-        long long dot = sv_last_index_byte(e->name, '.');
-        String_View ext = dot < 0 ? SV("(none)") : sv_from(e->name, (size_t)dot);
+        String_View ext = vfs_entry_ext(e);
+        if (ext.length == 0) ext = SV("(none)");
         size_t i = 0;
         while (i < t->ext_count && !sv_eq_fold(string_view_s(t->ext[i].ext), ext)) i++;
         if (i == t->ext_count && t->ext_count < 64 && ext.length < sizeof(t->ext[0].ext))

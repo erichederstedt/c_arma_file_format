@@ -247,6 +247,13 @@ const Vfs_Entry* vfs_entry(Vfs* v, String_View path)
     return n;
 }
 
+String_View vfs_entry_ext(const Vfs_Entry* e)
+{
+    if (!e || e->is_dir) return SV("");
+    long long dot = sv_last_index_byte(e->name, '.');
+    return dot < 0 ? SV("") : sv_from(e->name, (size_t)dot);
+}
+
 size_t vfs_sub_entry_count(const Vfs_Entry* dir)
 {
     return dir ? dir->child_count : 0;

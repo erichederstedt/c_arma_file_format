@@ -15,7 +15,7 @@ its prefix, so `\a3\ui_f\hpp\defineCommon.inc` is found in the PBO with prefix `
     for (size_t i = 0; i < vfs_sub_entry_count(dir); i++)
     {
         const Vfs_Entry* e = vfs_sub_entry(dir, i);
-        ... e->name, e->size, e->parent ...
+        ... e->name, e->size, e->parent, vfs_entry_ext(e) ...
         if (e->is_dir) ... list e the same way to walk the tree ...
     }
 
@@ -102,6 +102,13 @@ bool vfs_find(const Vfs* v, String_View path, Pbo** archive, Pbo_Entry** entry);
 
 // A file or folder by path; NULL when there is none. The root folder is "".
 const Vfs_Entry* vfs_entry(Vfs* v, String_View path);
+/*
+A file's extension: the last '.' of its name and what follows, in the name's case (".p3d", ".PAA"), or "" for
+a folder, a name without one and NULL. Compare with sv_eq_fold:
+
+    if (sv_eq_fold(vfs_entry_ext(e), SV(".p3d"))) ...
+*/
+String_View vfs_entry_ext(const Vfs_Entry* e);
 
 // The entries of a folder, by index. The count is 0, and every entry NULL, for a file or a NULL folder.
 size_t vfs_sub_entry_count(const Vfs_Entry* dir);

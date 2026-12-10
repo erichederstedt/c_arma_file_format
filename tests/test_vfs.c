@@ -121,6 +121,10 @@ TEST_CASE(test_entry)
     TEST_EXPECT_STR(e->name, "big.txt");
     TEST_EXPECT_UINT(e->size, 5000);
     TEST_EXPECT(e->archive == v.archives[0] && e->entry && !e->disk_path);
+    TEST_EXPECT_STR(vfs_entry_ext(e), ".txt");
+    TEST_EXPECT(sv_eq_fold(vfs_entry_ext(e), SV(".TXT")));
+    TEST_EXPECT_STR(vfs_entry_ext(vfs_entry(&v, SV("x\\test\\data"))), ""); // a folder
+    TEST_EXPECT_STR(vfs_entry_ext(NULL), "");
 
     e = vfs_entry(&v, SV("x\\test\\config.cpp"));
     TEST_ASSERT(e);
